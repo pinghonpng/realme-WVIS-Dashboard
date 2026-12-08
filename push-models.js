@@ -7,8 +7,9 @@ const PUSH_TERRITORIES=[
 const PUSH_COMPONENTS=[{series:'16T SERIES',title:'16T Series',start:4,end:15,total:1191,column:2},{series:'C100 SERIES',title:'C100 Series',start:1,end:30,total:720,column:3}];
 const PUSH_CAMPAIGNS=[{title:'C100 + 16T Series',components:PUSH_COMPONENTS,start:1,end:31,total:1911,monthlyTargets:{'2026-10':2000}},{title:'All Smartphones',allSmartphones:true,salesOnly:true,start:1,end:31,total:null,monthlyTargets:{'2026-10':7600}}];
 // December's push selection replaces 16T with 16; earlier campaign definitions remain intact.
-const PUSH_DECEMBER_CAMPAIGN={title:'C100 + 16 Series',components:[{series:'C100 SERIES',start:1,end:31,total:null},{series:'16 SERIES',start:1,end:31,total:null}],start:1,end:31,total:null};
-function pushCampaignsForMonth(month){return month>='2026-12'?[PUSH_DECEMBER_CAMPAIGN,PUSH_CAMPAIGNS[1]]:PUSH_CAMPAIGNS;}
+const PUSH_DECEMBER_CAMPAIGN={title:'C100 + 16 Series',components:[{series:'C100 SERIES',start:1,end:31,total:null},{series:'16 SERIES',start:1,end:31,total:null}],start:1,end:31,total:null,monthlyTargets:{'2026-12':1000},allocation:'rolling'};
+const PUSH_DECEMBER_PHONES={...PUSH_CAMPAIGNS[1],monthlyTargets:{'2026-12':7500},allocation:'rolling'};
+function pushCampaignsForMonth(month){return month>='2026-12'?[PUSH_DECEMBER_CAMPAIGN,PUSH_DECEMBER_PHONES]:PUSH_CAMPAIGNS;}
 const pushSeriesMatch=(series,campaign,productType)=>campaign.allSmartphones?productType==='SMARTPHONE':campaign.components?campaign.components.some(c=>series===c.series):series===campaign.series;
 const pushSeriesVisible=(campaign,filter)=>campaign.allSmartphones|| (campaign.components?campaign.components.some(c=>passes(c.series,filter)):passes(campaign.series,filter));
 const pushCampaignTarget=(campaign,month)=>campaign.monthlyTargets?.[month]??(month==='2026-09'?campaign.total:null);
@@ -87,7 +88,40 @@ function pushCurrentPromoters(all,roster){
   return [e.key,{...prior,_sid:e.sid||'',_area:e.area||prior._area,_asm:e.asm||prior._asm,_store:e.store||prior._store,_customer:e.customer||prior._customer,_channel:type||(prior._channel==='Unassigned'?'Unassigned':'Unclassified')}];
  }));
 }
+// Allocate once to joint territory/dealer/channel cells, then aggregate those same budgets in every view.
+function pushRollingReport(all,roster,view,filters,campaign){
+ const months=[-3,-2,-1].map(offset=>modelMonthOffset(filters.month,offset));
+ const areas=['EVIS','NEGROS','PANAY'],budgets=pushWholeTargets(pushCampaignTarget(campaign,filters.month),new Map(areas.map(a=>[a,1])));
+ const members=[...pushCurrentPromoters(all,roster).values()],cells=new Map();
+ const identity=r=>[r._area||'Unassigned',r._asm||'Unassigned',r._customer||'Unassigned',r._channel||'Unclassified'];
+ const get=r=>{const dims=identity(r),id=JSON.stringify(dims);if(!cells.has(id))cells.set(id,{dims,history:0,hc:0,target:0});return cells.get(id);};
+ const history=all.filter(r=>months.includes(modelMonthKey(r._date))&&r._productType==='SMARTPHONE'&&pushSeriesMatch(r._series,campaign,r._productType));
+ history.forEach(r=>get(r).history+=r._qty);members.forEach(r=>get(r).hc++);
+ const available=months.every(m=>all.some(r=>modelMonthKey(r._date)===m));
+ let allocationReady=!!roster&&available;const fallback=[];
+ for(const area of areas){
+  const parts=[...cells.entries()].filter(([,c])=>c.dims[0]===area),sales=parts.reduce((n,[,c])=>n+Math.max(0,c.history),0),hc=parts.reduce((n,[,c])=>n+c.hc,0);
+  if(!roster||!available||!hc){allocationReady=false;parts.forEach(([,c])=>c.target=null);continue;}
+  if(!sales)fallback.push(area);
+  const weights=new Map(parts.map(([id,c])=>[id,sales>0 ? .5*Math.max(0,c.history)/sales+.5*c.hc/hc : c.hc/hc]));
+  const allocated=pushWholeTargets(budgets.get(area),weights);parts.forEach(([id,c])=>c.target=allocated.get(id));
+ }
+ const territory=r=>['_area','_asm','_customer','_channel'].every(k=>passes(r[k],filters[k.slice(1)]));
+ const matches=d=>territory({_area:d[0],_asm:d[1],_customer:d[2],_channel:d[3]});
+ const index={area:0,subregion:1,dealer:2,channel:3}[view],groups=new Map(),group=name=>{if(!groups.has(name))groups.set(name,{label:name,target:allocationReady?0:null,sales:0,history:0,headcount:0});return groups.get(name);};
+ for(const c of cells.values()){if(!matches(c.dims))continue;const g=group(c.dims[index]);g.history+=c.history;g.headcount+=c.hc;if(allocationReady)g.target+=c.target||0;}
+ // Region budgets remain known even before allocation inputs are loaded.
+ if(view==='area'&&filters.asm==='ALL'&&filters.customer==='ALL'&&filters.channel==='ALL')for(const area of areas)if(passes(area,filters.area))group(area).target=budgets.get(area);
+ const period=all.filter(r=>modelMonthKey(r._date)===filters.month);
+ for(const r of period){if(!territory(r))continue;const g=group(identity(r)[index]);if(pushSeriesMatch(r._series,campaign,r._productType)&&['productType','model','series','priceRange'].every(k=>passes(r['_'+k],filters[k])))g.sales+=r._qty;}
+ const visible=passes('SMARTPHONE',filters.productType)&&pushSeriesVisible(campaign,filters.series)&&(filters.model==='ALL'||all.some(r=>passes(r._model,filters.model)&&pushSeriesMatch(r._series,campaign,r._productType)));
+ const rows=visible?[...groups.values()].sort((a,b)=>a.label.localeCompare(b.label)):[];
+ if(!period.length)rows.forEach(g=>g.sales=null);
+ const sum=k=>rows.length&&rows.every(g=>g[k]!==null)?rows.reduce((n,g)=>n+g[k],0):null;
+ return {groups:rows,total:{label:'WVIS',target:sum('target'),sales:sum('sales')},allocationReady,months,fallback,latest:period.reduce((n,r)=>Math.max(n,r._date.getDate()),0)};
+}
 function pushReport(all,roster,rangeName,view,filters,campaign){
+ if(campaign.allocation==='rolling'&&pushCampaignTarget(campaign,filters.month)!==null)return pushRollingReport(all,roster,view,filters,campaign);
  if(campaign.components&&campaign.monthlyTargets?.[filters.month]==null)return pushCombinedReport(all,roster,rangeName,view,filters,campaign);
  const key={area:'_area',subregion:'_asm',dealer:'_customer',channel:'_channel'}[view],label=r=>r[key]||'Unassigned';
  const history=all.filter(r=>['2026-06','2026-07','2026-08'].includes(modelMonthKey(r._date))&&r._priceRange===rangeName);
@@ -259,13 +293,14 @@ function pushShortfall(groups){return groups.every(g=>g.target!==null&&g.sales!=
   pushDistributionDrilldowns=[];
   const all=salesEnriched(),roster=window.evisRoster?.getRoster(),range=window.evisPriceRanges?.getRanges().find(r=>normalize(r.name).replace(/[\s,]+/g,'').toLowerCase()==='morephp13000');
   const view=$('pushView').value,filters=Object.fromEntries(['month','productType','area','asm','customer','channel','model','series','priceRange'].map(k=>[k,selected(k+'Filter')]));
-  const warnings=[];if(!['2026-09','2026-10'].includes(filters.month))warnings.push(filters.month>='2026-12'?'C100 + 16 Series: includes C100 and 16 Series; excludes C100i and 16T. No target supplied for this selection.':'Targets are supplied for September 2026 (C100 + 16T) and October 2026 only.');if(!roster)warnings.push('Waiting for the active promoter list to allocate targets.');if(!range)warnings.push('Define the “more Php 13000” price range to allocate targets.');
+  const warnings=[];if(!['2026-09','2026-10'].includes(filters.month))warnings.push(filters.month>='2026-12'?(filters.month==='2026-12'?'December targets: C100 + 16 Series 1,000; All Smartphones 7,500. Regions split equally (push: EVIS 334, NEGROS 333, PANAY 333; smartphones: 2,500 each). Other views: 50% of each campaign’s September–November unit-sales share + 50% current active PS headcount share within each region. Whole-unit allocations reconcile across views; filters do not reallocate targets.':'C100 + 16 Series: includes C100 and 16 Series; excludes C100i and 16T. No target supplied for this month.'):'Targets are supplied for September 2026 (C100 + 16T) and October 2026 only.');if(!roster)warnings.push('Waiting for the active promoter list to allocate targets.');if(filters.month<'2026-12'&&!range)warnings.push('Define the “more Php 13000” price range to allocate targets.');
   const row=(g,shortfall,summary=false)=>{const gap=summary?shortfall:g.target!==null&&g.sales!==null?Math.max(0,g.target-g.sales):null;const share=gap!==null&&shortfall!==null?(shortfall>0?gap/shortfall*100:0):null;return '<tr><td>'+escapeHtml(g.label)+'</td><td>'+ (g.target===null?'—':fmt(g.target))+'</td><td>'+(g.sales===null?'—':fmt(g.sales))+'</td><td>'+(g.target>0&&g.sales!==null?pct(g.sales/g.target*100):'—')+'</td><td data-sort-value="'+(gap??'')+'" title="Remaining units and share of total shortfall in the displayed rows; above-target sales do not offset other rows’ shortfalls.">'+(gap===null?'—':fmt(gap)+' ('+(share===null?'—':fmt(share,2)+'%')+')')+'</td></tr>';};
   pushCampaignsForMonth(filters.month).forEach((campaign,i)=>{
    const card=$('pushBody'+i).closest('article');card.hidden=campaign.salesOnly&&mode==='distribution';if(card.hidden)return;
    card.querySelector('h2').textContent=campaign.title;card.querySelector('table').setAttribute('aria-label',campaign.title+' push performance');
    const report=pushReport(all,roster,range?.name,view,filters,campaign);
-   if(i===0&&!report.allocationReady&&['dealer','channel'].includes(view))warnings.push('Allocations need June, July and August data, positive premium sales, and active headcount.');
+   if(!report.allocationReady&&['subregion','dealer','channel'].includes(view))warnings.push(campaign.allocation==='rolling'?'Allocations need all three previous months and active PS headcount in every region.':'Allocations need June, July and August data, positive premium sales, and active headcount.');
+   if(report.fallback?.length)warnings.push(campaign.title+': no baseline series sales in '+report.fallback.join(', ')+'. Targets use headcount share there.');
    $('pushPeriod'+i).textContent=monthName(filters.month)+' · '+(campaign.allSmartphones?'All smartphone month-to-date sales. ':filters.month==='2026-09'?'Combined campaign windows: 16T 4–15; C100 1–30. ':'Combined month-to-date sales. ')+(report.latest?'Uploaded sales through day '+report.latest+'.':'No uploaded sales in this window.')+(pushCampaignTarget(campaign,filters.month)===null?' Target not supplied for this month.':'');
    const table=$('pushBody'+i).closest('table'),label={area:'Area',subregion:'Subregion',dealer:'Dealer',channel:'Customer Type'}[view],key={area:'_area',subregion:'_asm',dealer:'_customer',channel:'_channel'}[view];
    table.dataset.pushTableMode=mode;table.classList.add('push-performance-table');
