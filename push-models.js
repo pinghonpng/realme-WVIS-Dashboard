@@ -6,6 +6,9 @@ const PUSH_TERRITORIES=[
 ];
 const PUSH_COMPONENTS=[{series:'16T SERIES',title:'16T Series',start:4,end:15,total:1191,column:2},{series:'C100 SERIES',title:'C100 Series',start:1,end:30,total:720,column:3}];
 const PUSH_CAMPAIGNS=[{title:'C100 + 16T Series',components:PUSH_COMPONENTS,start:1,end:31,total:1911,monthlyTargets:{'2026-10':2000}},{title:'All Smartphones',allSmartphones:true,salesOnly:true,start:1,end:31,total:null,monthlyTargets:{'2026-10':7600}}];
+// December's push selection replaces 16T with 16; earlier campaign definitions remain intact.
+const PUSH_DECEMBER_CAMPAIGN={title:'C100 + 16 Series',components:[{series:'C100 SERIES',start:1,end:31,total:null},{series:'16 SERIES',start:1,end:31,total:null}],start:1,end:31,total:null};
+function pushCampaignsForMonth(month){return month>='2026-12'?[PUSH_DECEMBER_CAMPAIGN,PUSH_CAMPAIGNS[1]]:PUSH_CAMPAIGNS;}
 const pushSeriesMatch=(series,campaign,productType)=>campaign.allSmartphones?productType==='SMARTPHONE':campaign.components?campaign.components.some(c=>series===c.series):series===campaign.series;
 const pushSeriesVisible=(campaign,filter)=>campaign.allSmartphones|| (campaign.components?campaign.components.some(c=>passes(c.series,filter)):passes(campaign.series,filter));
 const pushCampaignTarget=(campaign,month)=>campaign.monthlyTargets?.[month]??(month==='2026-09'?campaign.total:null);
@@ -256,10 +259,11 @@ function pushShortfall(groups){return groups.every(g=>g.target!==null&&g.sales!=
   pushDistributionDrilldowns=[];
   const all=salesEnriched(),roster=window.evisRoster?.getRoster(),range=window.evisPriceRanges?.getRanges().find(r=>normalize(r.name).replace(/[\s,]+/g,'').toLowerCase()==='morephp13000');
   const view=$('pushView').value,filters=Object.fromEntries(['month','productType','area','asm','customer','channel','model','series','priceRange'].map(k=>[k,selected(k+'Filter')]));
-  const warnings=[];if(!['2026-09','2026-10'].includes(filters.month))warnings.push('Targets are supplied for September 2026 (C100 + 16T) and October 2026 only.');if(!roster)warnings.push('Waiting for the active promoter list to allocate targets.');if(!range)warnings.push('Define the “more Php 13000” price range to allocate targets.');
+  const warnings=[];if(!['2026-09','2026-10'].includes(filters.month))warnings.push(filters.month>='2026-12'?'C100 + 16 Series: includes C100 and 16 Series; excludes C100i and 16T. No target supplied for this selection.':'Targets are supplied for September 2026 (C100 + 16T) and October 2026 only.');if(!roster)warnings.push('Waiting for the active promoter list to allocate targets.');if(!range)warnings.push('Define the “more Php 13000” price range to allocate targets.');
   const row=(g,shortfall,summary=false)=>{const gap=summary?shortfall:g.target!==null&&g.sales!==null?Math.max(0,g.target-g.sales):null;const share=gap!==null&&shortfall!==null?(shortfall>0?gap/shortfall*100:0):null;return '<tr><td>'+escapeHtml(g.label)+'</td><td>'+ (g.target===null?'—':fmt(g.target))+'</td><td>'+(g.sales===null?'—':fmt(g.sales))+'</td><td>'+(g.target>0&&g.sales!==null?pct(g.sales/g.target*100):'—')+'</td><td data-sort-value="'+(gap??'')+'" title="Remaining units and share of total shortfall in the displayed rows; above-target sales do not offset other rows’ shortfalls.">'+(gap===null?'—':fmt(gap)+' ('+(share===null?'—':fmt(share,2)+'%')+')')+'</td></tr>';};
-  PUSH_CAMPAIGNS.forEach((campaign,i)=>{
+  pushCampaignsForMonth(filters.month).forEach((campaign,i)=>{
    const card=$('pushBody'+i).closest('article');card.hidden=campaign.salesOnly&&mode==='distribution';if(card.hidden)return;
+   card.querySelector('h2').textContent=campaign.title;card.querySelector('table').setAttribute('aria-label',campaign.title+' push performance');
    const report=pushReport(all,roster,range?.name,view,filters,campaign);
    if(i===0&&!report.allocationReady&&['dealer','channel'].includes(view))warnings.push('Allocations need June, July and August data, positive premium sales, and active headcount.');
    $('pushPeriod'+i).textContent=monthName(filters.month)+' · '+(campaign.allSmartphones?'All smartphone month-to-date sales. ':filters.month==='2026-09'?'Combined campaign windows: 16T 4–15; C100 1–30. ':'Combined month-to-date sales. ')+(report.latest?'Uploaded sales through day '+report.latest+'.':'No uploaded sales in this window.')+(pushCampaignTarget(campaign,filters.month)===null?' Target not supplied for this month.':'');
