@@ -6,7 +6,7 @@ const incentiveLocks=require('./incentive-locks.cjs');
 const {sendConditional,readSheet}=require('./data-transfer.cjs');
 const canReadCM=u=>u.role==='admin'||u.credit_memos===true;
 const SB='https://fuvlhwoauzvgrbakihsj.supabase.co',COOKIE='__Host-wvis_session',ADMIN='lucasngrealme@gmail.com';
-const assets=new Set(['refresh-policy.js',"inventory.js",'index.html','app.js','styles.css','scoring.js','performance.js','model-history.js','price-ranges.js','active-promoters.js','productivity.js','push-models.js','asm-incentives.js','incentive-core.js','incentive-locks.js','promoter-incentives.js','overview-views.js','zero-sellout.js','fullscreen.js','sorting.js','shared-data.js','config.js','accounts.js','credit-memos.js']);
+const assets=new Set(['refresh-policy.js',"inventory.js",'index.html','app.js','styles.css','scoring.js','performance.js','model-history.js','price-ranges.js','sales-trends.js','active-promoters.js','productivity.js','push-models.js','asm-incentives.js','incentive-core.js','incentive-locks.js','promoter-incentives.js','overview-views.js','zero-sellout.js','fullscreen.js','sorting.js','shared-data.js','config.js','accounts.js','credit-memos.js']);
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
 function allowedOrigin(origin){
  if(typeof origin!=='string')return false;

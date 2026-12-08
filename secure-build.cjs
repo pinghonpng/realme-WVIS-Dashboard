@@ -6,7 +6,7 @@ const fn = path.join(output, 'functions/api/gateway.func');
 const stat = path.join(output, 'static');
 fs.mkdirSync(path.join(fn, 'dashboard'), { recursive: true });
 fs.mkdirSync(stat, { recursive: true });
-const assets = ['refresh-policy.js',"inventory.js",'index.html','app.js','styles.css','scoring.js','performance.js','model-history.js','price-ranges.js','active-promoters.js','productivity.js','push-models.js','asm-incentives.js','incentive-core.js','incentive-locks.js','promoter-incentives.js','overview-views.js','zero-sellout.js','fullscreen.js','sorting.js','shared-data.js','config.js','accounts.js','credit-memos.js'];
+const assets = ['refresh-policy.js',"inventory.js",'index.html','app.js','styles.css','scoring.js','performance.js','model-history.js','price-ranges.js','sales-trends.js','active-promoters.js','productivity.js','push-models.js','asm-incentives.js','incentive-core.js','incentive-locks.js','promoter-incentives.js','overview-views.js','zero-sellout.js','fullscreen.js','sorting.js','shared-data.js','config.js','accounts.js','credit-memos.js'];
 for (const name of assets) fs.copyFileSync(path.join(__dirname, name), path.join(fn, 'dashboard', name));
 for (const name of ["inventory.js","inventory-data.cjs",'data-transfer.cjs','gateway.cjs', 'security.cjs', 'credit-memos.cjs','incentive-locks.cjs','incentive-core.js']) fs.copyFileSync(path.join(__dirname, name), path.join(fn, name));
 fs.copyFileSync(path.join(__dirname, 'login.html'), path.join(stat, 'index.html'));

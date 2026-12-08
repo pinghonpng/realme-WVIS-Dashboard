@@ -127,7 +127,7 @@
   let layout=tableLayouts.get(table);
   if(!layout||table.parentElement!==layout.frame){
    const frame=document.createElement('div');frame.className='mobile-table-frame';table.before(frame);frame.append(table);
-   layout={frame,actual:false};tableLayouts.set(table,layout);
+   layout={frame,actual:table.dataset.mobileActual==='true'};tableLayouts.set(table,layout);
   }
   const sortable=columns.map((column,index)=>({...column,index,button:column.header?.querySelector('.table-sort-button')})).filter(column=>column.button&&column.header.colSpan===1);
   let controls=tableControls.get(table);
